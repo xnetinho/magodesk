@@ -29,25 +29,6 @@ STAMP = '''      - name: Stamp the version and brand the tree
           echo "APP_LOWER=$(printf '%s' "$RD_APP_NAME" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
 '''
-# vcpkg removed the x-gha provider: the binary packages go to a plain folder, saved by actions/cache. The key holds the
-# vcpkg commit and the job's triplet/target, so it only changes when the libraries do.
-VCPKG_CACHE = '''      - name: Point vcpkg at the binary cache folder
-        shell: bash
-        run: |
-          dir="${RUNNER_TEMP}/vcpkg-binary-cache"
-          mkdir -p "$dir"
-          echo "VCPKG_BINARY_SOURCES=clear;files,${dir},readwrite" >> "$GITHUB_ENV"
-
-      - name: Restore the vcpkg binary cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vcpkg-binary-cache
-          key: vcpkg-bin-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-${{ matrix.job.@TRIPLET@ }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: |
-            vcpkg-bin-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT_ID }}-${{ matrix.job.@TRIPLET@ }}-
-
-'''
-
 SIGNED_NAME = '''      - name: Name the signed APK like the other packages
         # sign-android-release writes <name>-signed.apk; the published name has no suffix.
         if: env.ANDROID_SIGNING_KEY != null
@@ -210,9 +191,6 @@ EDITS = [
     ("rustdesk-${{ env.VERSION }}", "${{ env.APP_LOWER }}-${{ env.TAG_NAME }}", 21),
     ("SignOutput/rustdesk-*.msi", "SignOutput/*.msi", 2),
     ("SignOutput/rustdesk-*.exe", "SignOutput/*.exe", 1),
-    # ---- vcpkg binary cache: x-gha was removed from vcpkg, use the files provider
-    # `runner` is not a context of the workflow-level env: the value is set per job, by VCPKG_CACHE below
-    ('  VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"\n', '', 1),
     # ---- Windows: the Flutter exe is named after RD_APP_NAME (CMake, see rules.py)
     ('& ".\\rustdesk\\rustdesk.exe" --version', '& ".\\rustdesk\\$env:RD_APP_NAME.exe" --version', 1),
     ("-e rustdesk.exe -l 11 -t", '-e "${RD_APP_NAME}.exe" -l 11 -t', 1),
@@ -236,16 +214,6 @@ INSERT_BEFORE = [
     ("      - name: Upload Artifacts\n        if: env.ANDROID_SIGNING_KEY != null && env.UPLOAD_ARTIFACT == 'true'\n", SIGNED_NAME, 2),
 ]
 
-# Matrix key that names the vcpkg triplet, per job (the Android matrix has no vcpkg-triplet, only the cargo target).
-# macOS is left out on purpose: its two caches (~1.5 GB each) pushed the repository over the 10 GB limit, and its time is
-# dominated by flutter/Xcode, which a cache does not shorten. Only Windows and Android are cached.
-VCPKG_TRIPLET_KEY = {"build-for-windows-flutter": "vcpkg-triplet", "build-rustdesk-android": "target"}
-
-# Only the default branch writes the compiler cache (a release only reads it): every release is a new tag, and a cache
-# saved in a tag's scope is 1.4-2.2 GB per platform that nobody can read again.
-RUST_CACHE_SAVE_IF = "          save-if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}\n"
-
-
 def split_jobs(text):
     head, _, body = text.partition("\njobs:\n")
     parts = re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:\s*$)", body)
@@ -267,15 +235,6 @@ def insert_stamp(job_name, text):
     if not m:
         fail(f"{job_name}: no checkout step found")
     return text[:m.end()] + ("\n" if not text[:m.end()].endswith("\n\n") else "") + STAMP + text[m.end():]
-
-
-def drop_rust_cache(text):
-    """The macOS job does not use the compiler cache (see VCPKG_TRIPLET_KEY)."""
-    pat = re.compile(r"      - uses: Swatinem/rust-cache@\S+ # v2\n        with:\n(?:          .*\n)+\n")
-    found = pat.findall(text)
-    if len(found) != 1:
-        fail(f"build-for-macOS: rust-cache step found {len(found)}x, wanted 1x")
-    return pat.sub("", text, count=1)
 
 
 def mac_ad_hoc(text):
@@ -328,7 +287,6 @@ def generate(src_text):
     for k in ("build-for-windows-flutter", "build-for-macOS", "build-rustdesk-android", "build-rustdesk-android-universal"):
         kept[k] = insert_stamp(k, kept[k])
     kept["build-for-macOS"], old_rename = mac_ad_hoc(kept["build-for-macOS"])
-    kept["build-for-macOS"] = drop_rust_cache(kept["build-for-macOS"])
     body = "".join(kept.values())
     text = head + "\njobs:\n" + body
     if not text.endswith("\n"):
@@ -342,21 +300,6 @@ def generate(src_text):
         if got != n:
             fail(f"edit not applied as expected ({got}x found, {n}x wanted): {old.strip()[:70]!r}")
         text = text.replace(old, new)
-    # the remaining rust-cache steps (Windows, Android) only save on the default branch
-    for anchor, n in (("          prefix-key: ${{ matrix.job.os }}\n", 1), ("          key: ${{ matrix.job.target }}\n", 1)):
-        got = text.count(anchor)
-        if got != n:
-            fail(f"rust-cache anchor found {got}x, wanted {n}x: {anchor.strip()!r}")
-        text = text.replace(anchor, anchor + RUST_CACHE_SAVE_IF)
-    for job, key in VCPKG_TRIPLET_KEY.items():
-        i = text.index(f"\n  {job}:\n")
-        j = text.index("\n  ", i + 5)
-        while not re.match(r"\n  [A-Za-z0-9_-]+:\n", text[j:j + 80]):
-            j = text.index("\n  ", j + 3)
-        body, anchor = text[i:j], "      - name: Install vcpkg dependencies\n"
-        if body.count(anchor) != 1:
-            fail(f"{job}: 'Install vcpkg dependencies' found {body.count(anchor)}x, wanted 1x")
-        text = text[:i] + body.replace(anchor, VCPKG_CACHE.replace("@TRIPLET@", key) + anchor) + text[j:]
     for old, ins, n in INSERT_BEFORE:
         if ins is None:
             continue

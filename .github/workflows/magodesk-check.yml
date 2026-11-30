@@ -54,7 +54,7 @@ jobs:
           if [ -n "$n" ]; then
             gh issue comment "$n" --body "$body"
           else
-            gh issue create --title "$title" --body "$body"
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --jq .html_url
           fi
 
       - name: Close the issue when everything fits again
