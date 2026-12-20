@@ -831,5 +831,8 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("wayland-drm-tip", "如需在 Wayland 上無人值守存取，請嘗試 DRM 擷取螢幕；若無法運作，請使用 X11。"),
         ("login-wayland-drm-tip", "如需存取 Wayland 登入畫面，請嘗試 DRM 擷取螢幕，或將其切換到 X11。"),
         ("Keyboard mode", "鍵盤模式"),
+        ("Enable Unicode input", "啟用 Unicode 輸入"),
+        ("unicode-input-tip", "擷取 KeePassXC 自動輸入等工具傳送的 Unicode 文字。需要使用輸入來源 1。"),
+        ("Remote terminal access requires an active desktop session", "若要存取遠端終端機，必須有作用中的桌面工作階段"),
     ].iter().cloned().collect();
 }
