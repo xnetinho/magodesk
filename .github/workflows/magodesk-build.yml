@@ -551,7 +551,7 @@ jobs:
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
-          pip3 install -r requirements.txt
+          pip3 install --only-binary=:all: --require-hashes -r ../../.github/requirements/portable-pack.txt
           python3 ./generate.py -f ../../rustdesk/ -e "${RD_APP_NAME}.exe" -l 11 -t "${{ matrix.job.target }}" --exclude-exe
           popd
           mkdir -p ./packer-template
@@ -571,7 +571,7 @@ jobs:
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
-          pip3 install -r requirements.txt
+          pip3 install --only-binary=:all: --require-hashes -r ../../.github/requirements/portable-pack.txt
           python3 ./generate.py -f ../../rustdesk/ -o . -e "../../rustdesk/${RD_APP_NAME}.exe"
           popd
           mkdir -p ./SignOutput
