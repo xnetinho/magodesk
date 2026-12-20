@@ -153,7 +153,8 @@ EDITS = [
      "      android:\n        type: boolean\n        default: false\n"
      "      macos:\n        type: boolean\n        default: false\n"
      "      run-tests:\n        type: boolean\n        default: false\n", 1),
-    ('  SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"\n',
+    # upstream skips its signing service when SIGN_BASE_URL == '-2'; an unset secret must keep giving '-2'
+    ('  SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}"\n',
      '  SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"\n'
      "  # captive client: server and public key baked in at compile time (magodesk/captive.rs)\n"
      '  RD_HOST: "${{ secrets.RD_HOST }}"\n  RD_KEY: "${{ secrets.RD_KEY }}"\n'
@@ -188,7 +189,7 @@ EDITS = [
     # ---- pre-release follows the tag
     ("prerelease: true", "prerelease: ${{ env.IS_PRERELEASE == 'true' }}", 7),
     # ---- file names: <app>-<tag>-<arch>
-    ("rustdesk-${{ env.VERSION }}", "${{ env.APP_LOWER }}-${{ env.TAG_NAME }}", 21),
+    ("rustdesk-${{ env.VERSION }}", "${{ env.APP_LOWER }}-${{ env.TAG_NAME }}", 22),
     ("SignOutput/rustdesk-*.msi", "SignOutput/*.msi", 2),
     ("SignOutput/rustdesk-*.exe", "SignOutput/*.exe", 1),
     # ---- Windows: the Flutter exe is named after RD_APP_NAME (CMake, see rules.py)
@@ -307,13 +308,9 @@ def generate(src_text):
         if got != n:
             fail(f"insertion point found {got}x, wanted {n}x: {old.strip()[:70]!r}")
         text = text.replace(old, ins + old)
-    # the universal job has no matrix: its artifact name must not use matrix.job.arch
-    i = text.index("  build-rustdesk-android-universal:")
-    tail = text[i:]
-    old = "name: ${{ env.APP_LOWER }}-${{ env.TAG_NAME }}-${{ matrix.job.arch }}.apk"
-    if tail.count(old) != 1:
-        fail(f"universal APK artifact name found {tail.count(old)}x, wanted 1x")
-    text = text[:i] + tail.replace(old, "name: ${{ env.APP_LOWER }}-${{ env.TAG_NAME }}-universal.apk")
+    # the universal job has no matrix; upstream now names its artifact -universal.apk itself
+    if "matrix.job.arch" in text[text.index("  build-rustdesk-android-universal:"):]:
+        fail("the universal APK job still refers to matrix.job.arch")
     return text
 
 
