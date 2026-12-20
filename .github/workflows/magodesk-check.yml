@@ -50,9 +50,9 @@ jobs:
         run: |
           title="MagoDesk: the upstream code no longer fits the branding rules"
           body="$(printf 'Upstream checked: `%s` (%s new commit(s)). Simulated merge: %s.\n\n%s\n\nFix `magodesk/rules.py` (or run `python3 magodesk/make_workflow.py` and commit the result), then run this workflow again. Do not publish a release until it passes.\n' "${{ steps.up.outputs.up }}" "${{ steps.up.outputs.new }}" "${{ steps.up.outputs.merge }}" "$(cat report.md 2>/dev/null)")"
-          n="$(gh issue list --state open --limit 200 --json number,title --jq '[.[]|select(.title|startswith("MagoDesk: the upstream code no longer fits"))]|.[0].number // empty')"
+          n="$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq '[.[]|select(.title|startswith("MagoDesk: the upstream code no longer fits"))]|.[0].number // empty')"
           if [ -n "$n" ]; then
-            gh issue comment "$n" --body "$body"
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$body" --silent
           else
             gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --jq .html_url
           fi
@@ -64,8 +64,11 @@ jobs:
         shell: bash
         run: |
           title="MagoDesk: the upstream code no longer fits the branding rules"
-          n="$(gh issue list --state open --limit 200 --json number,title --jq '[.[]|select(.title|startswith("MagoDesk: the upstream code no longer fits"))]|.[0].number // empty')"
-          [ -z "$n" ] || gh issue close "$n" --comment "Fixed: all checks pass with upstream \`${{ steps.up.outputs.up }}\`."
+          n="$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq '[.[]|select(.title|startswith("MagoDesk: the upstream code no longer fits"))]|.[0].number // empty')"
+          if [ -n "$n" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Fixed: all checks pass with upstream \`${{ steps.up.outputs.up }}\`." --silent
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$n" -f state=closed --silent
+          fi
 
       - name: Fail the run when something did not fit
         if: steps.check.outputs.rc != '0' || steps.up.outcome == 'failure'
